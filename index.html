@@ -3061,7 +3061,7 @@
     if(!has("date") || !has("away") || !has("home")){
       return { items: [], errors: ["필수 제목(날짜, 어웨이, 홈)을 첫 줄에서 찾지 못했어요. 양식을 내려받아 확인해보세요."] };
     }
-    var pending = {}, order = [];
+    var items = [];
     var gameIndex = {}, taken = {};
     state.games.forEach(function(g){
       var k = g.date + "|" + g.awayTeam + "|" + g.homeTeam + "|" + (g.noRecord ? 1 : 0);
@@ -3113,24 +3113,18 @@
       if(noRec){ patch.noRecord = true; patch.tag = (f.tag===undefined ? "" : String(f.tag).trim()); }
       var ph = parsePhaseCell(f.phase);
       if(ph){ patch.phase = ph; patch.round = (ph==="post" && f.round!==undefined) ? String(f.round).trim() : ""; }
-      var key = date + "|" + away + "|" + home + "|" + (noRec ? 1 : 0);
-      var p = pending[key];
-      if(!p){
-        var flag = noRec ? 1 : 0;
-        var existing = pickExisting(date + "|" + away + "|" + home + "|" + flag);
-        var reversed = false;
-        if(!existing){
-          existing = pickExisting(date + "|" + home + "|" + away + "|" + flag);
-          reversed = !!existing;
-        }
-        if(existing) taken[existing.id] = true;
-        p = pending[key] = { date: date, away: away, home: home, existing: existing, reversed: reversed, patch: {} };
-        order.push(key);
+
+      var flag = noRec ? 1 : 0;
+      var existing = pickExisting(date + "|" + away + "|" + home + "|" + flag);
+      var reversed = false;
+      if(!existing){
+        existing = pickExisting(date + "|" + home + "|" + away + "|" + flag);
+        reversed = !!existing;
       }
-      Object.keys(patch).forEach(function(k){ p.patch[k] = patch[k]; });
+      if(existing) taken[existing.id] = true;
+      items.push({ date: date, away: away, home: home, existing: existing, reversed: reversed, patch: patch });
     }
-    var items = order.map(function(k){ return pending[k]; });
-    // Existing records inside the file's date range that match no row of the file (wrong team/date entered by hand, leftover placeholders...)
+
     var stale = [], range = null;
     if(items.length && !errors.length){
       var dates = items.map(function(it){ return it.date; }).sort();
@@ -3358,11 +3352,20 @@
   function gkey(g){ return g.date + "|" + g.awayTeam + "|" + g.homeTeam; }
   function applyArchiveCache(){
     var persisted = state.games.filter(function(g){ return g.src!=="archive"; });
-    var keys = {};
-    persisted.forEach(function(g){ keys[gkey(g)] = true; });
+    var countByKey = {};
+    persisted.forEach(function(g){
+      var k = gkey(g);
+      countByKey[k] = (countByKey[k] || 0) + 1;
+    });
     var add = [];
     Object.keys(archiveCache).forEach(function(y){
-      archiveCache[y].forEach(function(g){ if(!keys[gkey(g)]) add.push(g); });
+      var seenInArchive = {};
+      archiveCache[y].forEach(function(g){
+        var k = gkey(g);
+        var idx = seenInArchive[k] || 0;
+        seenInArchive[k] = idx + 1;
+        if(idx >= (countByKey[k] || 0)) add.push(g);
+      });
     });
     state.games = persisted.concat(add);
   }
